@@ -1,0 +1,96 @@
+esphome:
+  name: irklima
+  friendly_name: isene
+
+esp8266:
+  board: d1_mini
+
+# Logging reduziert auf INFO. Spart signifikant CPU-Zyklen und RAM-Pufferung.
+logger:
+  level: INFO
+  baud_rate: 0
+  logs:
+    ApplianceBase: ERROR
+    AirConditioner: ERROR
+    midea: ERROR
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Schützt vor Boot-Loops und hält den ESP über OTA erreichbar
+safe_mode:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password  
+  # Netzwerk-Watchdog: Startet den ESP nach 15 Minuten ohne WLAN-Verbindung hart neu
+  reboot_timeout: 15min
+
+# ------------------------------------------------------
+# 1. Dummy UART (Zwingend für Midea, stummgeschaltet)
+# ------------------------------------------------------
+uart:
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 9600
+
+# ------------------------------------------------------
+# 2. IR Transmitter
+# ------------------------------------------------------
+remote_transmitter:
+  id: ir_sender
+  pin: GPIO15
+  carrier_duty_percent: 50%
+
+# ------------------------------------------------------
+# 3. Midea Dummy Climate (Fest an IR-Sender gekoppelt)
+# ------------------------------------------------------
+climate:
+  - platform: midea
+    name: "Midea IR Hub Dummy"
+    autoconf: false
+    transmitter_id: ir_sender  # <-- Zwingt die Komponente, IR zu nutzen
+    period: 24h                # Verhindert ständige Abfragen über UART
+    num_attempts: 1
+
+# ------------------------------------------------------
+# 4. Follow Me Sensor aus Home Assistant (Sofort-Aktion)
+# ------------------------------------------------------
+sensor:
+  - platform: homeassistant
+    id: room_temperature_sensor
+    entity_id: sensor.timmerflotte_temp_hmd_sensor_temperatur
+    internal: true
+    # Keine Filter: Jede Änderung am Wert in HA löst sofort diese Aktion aus
+    on_value:
+      - logger.log:
+          format: ">>> SOFORT-UPDATE FOLLOW-ME: %.0f °F <<<"
+          args: [ 'x' ]
+      - midea_ac.follow_me:
+          temperature: !lambda "return x;"
+          use_fahrenheit: false
+          beeper: false
+
+# ------------------------------------------------------
+# 5. Heartbeat Timer (hält den Modus alle 2 Minuten aktiv)
+# ------------------------------------------------------
+interval:
+  - interval: 2min
+    then:
+      - if:
+          condition:
+            # Sendet nur, wenn der Sensor schon einen echten Wert aus HA geladen hat
+            lambda: 'return !isnan(id(room_temperature_sensor).state);'
+          then:
+            - logger.log:
+                format: ">>> HEARTBEAT FOLLOW-ME: %.0f °F <<<"
+                args: [ 'id(room_temperature_sensor).state' ]
+            - midea_ac.follow_me:
+                temperature: !lambda "return id(room_temperature_sensor).state;"
+                use_fahrenheit: false
+                beeper: false
