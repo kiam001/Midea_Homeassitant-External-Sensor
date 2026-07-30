@@ -64,7 +64,8 @@ climate:
 sensor:
   - platform: homeassistant
     id: room_temperature_sensor
-    entity_id: sensor.alpstuga_air_quality_monitor_temperatur
+    # Benutze Gruppe um den Sensor ohne ständige Firmware Update austauschen zu können bzw auch andere actionen wie durschnitt meherer sensoren nutzen zu können.
+    entity_id: sensor.extklimasensor
     internal: true
     # Keine Filter: Jede Änderung am Wert in HA löst sofort diese Aktion aus
     on_value:
